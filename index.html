@@ -1263,7 +1263,7 @@ footer h4{
     <nav class="navbar">
 
       <a href="#home" class="logo">
-        <div class="logo-mark">🎓</div>
+        <div class="logo-mark" id="schoolLogoMark">🎓</div>
         <span id="schoolLogoName">FRONTLINE MODEL SCIENCE &amp; TECH COLLEGE</span>
       </a>
 
@@ -1775,7 +1775,7 @@ footer h4{
 
       <div>
         <div class="logo" style="margin-bottom:15px">
-          <div class="logo-mark">🎓</div>
+          <div class="logo-mark" id="footerSchoolLogoMark">🎓</div>
           <span id="footerSchoolName">FRONTLINE MODEL SCIENCE &amp; TECH COLLEGE</span>
         </div>
 
@@ -2357,6 +2357,29 @@ contact information and general school information.
           <h1>School Settings</h1>
 
           <div class="admin-panel">
+            <h3>School Logo</h3>
+            <p style="color:#667085;line-height:1.6;margin:-8px 0 18px">
+              Choose a logo image from your phone. Preview it, then upload and save it to update the website header and footer.
+            </p>
+            <div class="field">
+              <label for="schoolLogoFile">Choose logo image</label>
+              <input type="file" id="schoolLogoFile" accept="image/*">
+            </div>
+            <div id="schoolLogoPreview" style="display:none;margin-top:16px">
+              <img id="schoolLogoPreviewImage" alt="School logo preview" style="width:110px;height:110px;object-fit:contain;border:1px solid #e5e7eb;border-radius:14px;padding:8px;background:#fff">
+              <p id="schoolLogoFileName" style="font-size:13px;color:#667085;margin-top:7px"></p>
+            </div>
+            <div id="schoolLogoCurrent" style="margin-top:14px">
+              <p style="font-size:13px;color:#667085;margin-bottom:8px">Current logo</p>
+              <img id="schoolLogoCurrentImage" alt="Current school logo" style="width:90px;height:90px;object-fit:contain;border:1px solid #e5e7eb;border-radius:12px;padding:7px;background:#fff;display:none">
+              <span id="schoolLogoDefaultText" style="font-size:13px;color:#667085">Default graduation-cap logo is currently in use.</span>
+            </div>
+            <button class="btn btn-primary" style="margin-top:18px" onclick="saveSchoolLogo()">
+              Upload &amp; Save Logo
+            </button>
+          </div>
+
+          <div class="admin-panel">
 
             <div class="form-grid">
 
@@ -2459,6 +2482,8 @@ let siteData = {
 
   address:CONFIG.address,
 
+  logoUrl:"",
+
   heroTitle:"Building Bright Minds for a Greater Future.",
 
   heroText:
@@ -2539,6 +2564,8 @@ function applySiteData(){
   $("schoolLogoName").textContent=siteData.schoolName;
 
   $("footerSchoolName").textContent=siteData.schoolName;
+
+  renderSchoolLogo();
 
   $("copyrightName").textContent=siteData.schoolName;
 
@@ -3581,6 +3608,111 @@ function renderApplications(){
 /* =========================================================
    SETTINGS
 ========================================================= */
+
+function renderSchoolLogo(){
+
+  const logoUrl=String(siteData.logoUrl || "").trim();
+  const marks=["schoolLogoMark","footerSchoolLogoMark"];
+
+  marks.forEach(id=>{
+    const mark=$(id);
+    if(!mark)return;
+    mark.textContent="🎓";
+    if(logoUrl){
+      const image=document.createElement("img");
+      image.src=logoUrl;
+      image.alt="School logo";
+      image.onerror=()=>{ mark.textContent="🎓"; };
+      mark.textContent="";
+      mark.appendChild(image);
+    }
+  });
+
+  const currentImage=$("schoolLogoCurrentImage");
+  const defaultText=$("schoolLogoDefaultText");
+  if(currentImage && defaultText){
+    if(logoUrl){
+      currentImage.src=logoUrl;
+      currentImage.style.display="block";
+      defaultText.style.display="none";
+    }else{
+      currentImage.removeAttribute("src");
+      currentImage.style.display="none";
+      defaultText.style.display="inline";
+    }
+  }
+
+}
+
+function previewSchoolLogo(file){
+  if(!file)return;
+  if(!file.type || !file.type.startsWith("image/")){
+    $("schoolLogoFile").value="";
+    showToast("Please choose a valid image file.");
+    return;
+  }
+  $("schoolLogoPreviewImage").src=URL.createObjectURL(file);
+  $("schoolLogoFileName").textContent=file.name;
+  $("schoolLogoPreview").style.display="block";
+}
+
+$("schoolLogoFile").addEventListener("change",function(){
+  const file=this.files && this.files[0];
+  if(!file){
+    $("schoolLogoPreview").style.display="none";
+    return;
+  }
+  previewSchoolLogo(file);
+});
+
+async function saveSchoolLogo(){
+  const input=$("schoolLogoFile");
+  const file=input.files && input.files[0];
+  if(!file){
+    showToast("Choose a logo image from your device first.");
+    return;
+  }
+
+  const button=document.querySelector('[onclick="saveSchoolLogo()"]');
+  if(button){
+    button.disabled=true;
+    button.textContent="Uploading logo...";
+  }
+
+  try{
+    const compressed=await compressGalleryImage(file);
+    const result=await sendToGoogleScript("uploadSchoolLogo",{
+      fileName:"school-logo-"+file.name.replace(/[^a-zA-Z0-9._-]/g,"_"),
+      mimeType:"image/jpeg",
+      base64:compressed.split(",")[1]
+    });
+
+    if(!result || !result.success || !result.url){
+      throw new Error(result && result.error ? result.error : "The logo upload failed. Check that the updated Apps Script is deployed.");
+    }
+
+    const saved=await sendToGoogleScript("saveSettings",{logoUrl:result.url});
+    if(!saved || !saved.success){
+      throw new Error("The logo uploaded, but saving its website setting failed.");
+    }
+
+    siteData.logoUrl=result.url;
+    applySiteData();
+    input.value="";
+    $("schoolLogoPreview").style.display="none";
+    $("schoolLogoPreviewImage").removeAttribute("src");
+    $("schoolLogoFileName").textContent="";
+    showToast("School logo uploaded and saved.");
+  }catch(error){
+    console.error("School logo upload:",error);
+    showToast(error.message || "Could not save the school logo.");
+  }finally{
+    if(button){
+      button.disabled=false;
+      button.textContent="Upload & Save Logo";
+    }
+  }
+}
 
 function fillSettings(){
 
