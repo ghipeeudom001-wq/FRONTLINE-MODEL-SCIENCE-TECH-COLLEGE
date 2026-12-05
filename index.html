@@ -2086,10 +2086,14 @@ footer h4{
 
             <div class="form-grid">
 
-              <div class="field">
-                <label>Photo URL</label>
-                <input id="galleryUrl"
-                  placeholder="https://...">
+              <div class="field full">
+                <label>Select Photo From Your Device</label>
+                <input id="galleryFile" type="file" accept="image/*">
+                <small style="color:#667085">Choose an image from your phone or computer. Large images are resized before upload.</small>
+                <div id="galleryPreview" style="display:none;margin-top:10px">
+                  <img id="galleryPreviewImage" alt="Selected photo preview" style="width:140px;height:100px;object-fit:cover;border-radius:12px">
+                  <small id="galleryFileName" style="display:block;margin-top:6px;color:#667085"></small>
+                </div>
               </div>
 
               <div class="field">
@@ -2107,7 +2111,7 @@ footer h4{
             <button class="btn btn-primary"
               style="margin-top:15px"
               onclick="addGalleryItem()">
-              Add To Gallery
+              Upload Photo & Add To Gallery
             </button>
 
           </div>
@@ -3017,43 +3021,113 @@ async function saveWebsiteContent(){
 
 async function addGalleryItem(){
 
-  const item={
+  const fileInput=$("galleryFile");
+  const file=fileInput.files && fileInput.files[0];
 
-    id:Date.now(),
-
-    url:$("galleryUrl").value,
-
-    title:$("galleryTitle").value,
-
-    description:$("galleryDescription").value
-
-  };
-
-  if(!item.url){
-
-    showToast("Add an image URL first.");
-
+  if(!file){
+    showToast("Choose a photo from your device first.");
     return;
-
   }
 
-  siteData.gallery.push(item);
+  if(!file.type || !file.type.startsWith("image/")){
+    showToast("Please choose a valid image file.");
+    return;
+  }
 
-  await sendToGoogleScript(
-    "saveGalleryItem",
-    item
-  );
+  const addButton=document.querySelector('[onclick="addGalleryItem()"]');
+  if(addButton){
+    addButton.disabled=true;
+    addButton.textContent="Uploading photo...";
+  }
 
-  renderGallery();
+  try{
+    const compressed=await compressGalleryImage(file);
+    const uploadResult=await sendToGoogleScript("uploadGalleryImage",{
+      fileName:file.name.replace(/[^a-zA-Z0-9._-]/g,"_"),
+      mimeType:"image/jpeg",
+      base64:compressed.split(",")[1]
+    });
 
-  $("galleryUrl").value="";
-  $("galleryTitle").value="";
-  $("galleryDescription").value="";
+    if(!uploadResult || !uploadResult.success || !uploadResult.url){
+      throw new Error(uploadResult && uploadResult.message ? uploadResult.message : "The image upload failed.");
+    }
 
-  showToast(
-    "Gallery item added."
-  );
+    const item={
+      id:Date.now(),
+      url:uploadResult.url,
+      title:$("galleryTitle").value.trim(),
+      description:$("galleryDescription").value.trim()
+    };
 
+    const saveResult=await sendToGoogleScript("saveGalleryItem",item);
+    if(!saveResult || !saveResult.success){
+      throw new Error("The photo uploaded, but it could not be added to the school gallery. Please try again.");
+    }
+
+    siteData.gallery.push(item);
+    renderGallery();
+
+    fileInput.value="";
+    $("galleryTitle").value="";
+    $("galleryDescription").value="";
+    $("galleryPreview").style.display="none";
+    $("galleryPreviewImage").removeAttribute("src");
+    $("galleryFileName").textContent="";
+
+    showToast("Photo uploaded and added to the school gallery.");
+  }catch(error){
+    console.error("Gallery upload:",error);
+    showToast(error.message || "Could not upload the photo.");
+  }finally{
+    if(addButton){
+      addButton.disabled=false;
+      addButton.textContent="Upload Photo & Add To Gallery";
+    }
+  }
+
+}
+
+function compressGalleryImage(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onerror=()=>reject(new Error("Could not read the selected photo."));
+    reader.onload=()=>{
+      const image=new Image();
+      image.onerror=()=>reject(new Error("The selected file is not a readable image."));
+      image.onload=()=>{
+        const maxSide=1600;
+        const scale=Math.min(1,maxSide/Math.max(image.width,image.height));
+        const canvas=document.createElement("canvas");
+        canvas.width=Math.max(1,Math.round(image.width*scale));
+        canvas.height=Math.max(1,Math.round(image.height*scale));
+        const context=canvas.getContext("2d");
+        if(!context){
+          reject(new Error("Your browser could not prepare this image."));
+          return;
+        }
+        context.drawImage(image,0,0,canvas.width,canvas.height);
+        resolve(canvas.toDataURL("image/jpeg",0.82));
+      };
+      image.src=reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+$("galleryFile").addEventListener("change",function(){
+  const file=this.files && this.files[0];
+  if(!file){
+    $("galleryPreview").style.display="none";
+    return;
+  }
+  if(!file.type.startsWith("image/")){
+    this.value="";
+    showToast("Please choose an image file.");
+    return;
+  }
+  $("galleryPreviewImage").src=URL.createObjectURL(file);
+  $("galleryFileName").textContent=file.name;
+  $("galleryPreview").style.display="block";
 }
 
 function renderGallery(){
