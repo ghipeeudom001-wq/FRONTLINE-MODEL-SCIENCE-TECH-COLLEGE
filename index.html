@@ -2479,6 +2479,8 @@ const CONFIG = {
    LOCAL DATA
 ========================================================= */
 
+let adminAuthToken = "";
+
 let siteData = {
 
   schoolName:CONFIG.schoolName,
@@ -2724,12 +2726,23 @@ async function sendToGoogleScript(action,data={}){
 
         body:JSON.stringify({
           action:action,
-          data:data
+          data:{
+            ...data,
+            ...(adminAuthToken ? {token:adminAuthToken} : {})
+          }
         })
       }
     );
 
-    return await response.json();
+    const result=await response.json();
+
+    // Apps Script backend wraps action results in a data object.
+    // Flatten it so existing website features can read url, token, and success.
+    if(result && result.data && typeof result.data==="object"){
+      return {...result,...result.data};
+    }
+
+    return result;
 
   }catch(error){
 
@@ -2843,37 +2856,41 @@ function closeAdminLogin(){
 
 async function loginAdmin(){
 
-  const password=
-    String($("adminPassword").value || "");
+  const password=String($("adminPassword").value || "").trim();
 
-  let correctPassword=
-    String(CONFIG.adminPassword || "");
-
-  if(siteData.adminPassword != null && siteData.adminPassword !== ""){
-
-    correctPassword=
-      String(siteData.adminPassword);
-
+  if(!password){
+    showToast("Enter your administrator password.");
+    return;
   }
 
-  if(password===correctPassword){
+  const button=document.querySelector('#adminLogin button.btn-primary');
+  if(button){
+    button.disabled=true;
+    button.textContent="Verifying...";
+  }
 
+  try{
+    const result=await sendToGoogleScript("adminLogin",{password:password});
+
+    if(!result || !result.success || !result.token){
+      throw new Error(result && result.error ? result.error : "Administrator login failed.");
+    }
+
+    adminAuthToken=result.token;
     closeAdminLogin();
-
+    $("adminPassword").value="";
     $("publicSite").style.display="none";
-
     $("adminSite").style.display="block";
-
     window.scrollTo(0,0);
-
     loadAdminData();
 
-  }else{
-
-    showToast(
-      "Incorrect administrator password."
-    );
-
+  }catch(error){
+    showToast(error.message || "Could not verify administrator password.");
+  }finally{
+    if(button){
+      button.disabled=false;
+      button.textContent="Enter Dashboard";
+    }
   }
 
 }
