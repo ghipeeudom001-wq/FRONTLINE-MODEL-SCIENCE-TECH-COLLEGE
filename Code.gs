@@ -20,7 +20,7 @@ const APP = {
   sheets: {
     Settings: ["key", "value"],
     Content: ["key", "value"],
-    Gallery: ["id", "url", "title", "description", "createdAt"],
+    Gallery: ["id", "createdAt", "url", "title", "description"],
     Admissions: ["id", "createdAt", "parentName", "studentName", "classApplying", "phone", "email", "message", "status"],
     Enquiries: ["id", "createdAt", "name", "phone", "email", "subject", "message", "status"],
     News: ["id", "createdAt", "title", "date", "body", "imageUrl"],
@@ -129,6 +129,10 @@ function doPost(e) {
         requireAdmin_(data.token);
         saveMap_("Settings", data.settings || {});
         result = { message: "Settings saved." };
+        break;
+      case "changeAdminPassword":
+        requireAdmin_(data.token);
+        result = changeAdminPassword_(data);
         break;
       case "uploadGalleryImage":
         requireAdmin_(data.token);
@@ -319,4 +323,11 @@ function sheet_(name) {
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function changeAdminPassword_(data) {
+  const password = String(data.newPassword || "");
+  if (password.length < 12) throw new Error("Choose a password with at least 12 characters.");
+  PropertiesService.getScriptProperties().setProperty("FRONTLINE_ADMIN_PASSWORD", password);
+  return { message: "Administrator password changed. Sign in again with the new password." };
 }
