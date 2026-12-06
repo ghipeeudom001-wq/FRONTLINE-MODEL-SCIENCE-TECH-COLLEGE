@@ -2748,12 +2748,9 @@ async function sendToGoogleScript(action,data={}){
 
     console.error(error);
 
-    showToast(
-      "Could not connect to Google Script."
-    );
-
     return {
-      success:false
+      success:false,
+      error:error && error.message ? error.message : "Could not connect to Google Script."
     };
 
   }
@@ -3102,7 +3099,11 @@ async function addGalleryItem(){
     });
 
     if(!uploadResult || !uploadResult.success || !uploadResult.url){
-      throw new Error(uploadResult && uploadResult.message ? uploadResult.message : "The image upload failed.");
+      throw new Error(
+        uploadResult && (uploadResult.error || uploadResult.message)
+          ? (uploadResult.error || uploadResult.message)
+          : "The image upload failed. The server did not return an image URL."
+      );
     }
 
     const item={
@@ -3114,7 +3115,11 @@ async function addGalleryItem(){
 
     const saveResult=await sendToGoogleScript("saveGalleryItem",item);
     if(!saveResult || !saveResult.success){
-      throw new Error("The photo uploaded, but it could not be added to the school gallery. Please try again.");
+      throw new Error(
+        saveResult && (saveResult.error || saveResult.message)
+          ? (saveResult.error || saveResult.message)
+          : "The photo uploaded, but it could not be added to the school gallery. Please try again."
+      );
     }
 
     siteData.gallery.push(item);
